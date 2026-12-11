@@ -1,0 +1,133 @@
+# Nuvochart collector
+
+A small agent you run inside your own network. It reads LLDP and CDP neighbor tables from your
+switches, routers, firewalls and access points over SNMP and sends them to
+[Nuvochart](https://nuvochart.com). Nuvochart then draws your network and keeps the diagram up to date.
+
+It is open source so you can see exactly what runs in your network and what leaves it.
+
+- **Read only.** It sends only SNMP GET / GETNEXT / GETBULK requests for a fixed list of MIBs
+  ([`walkRoots` in snmp.go](snmp.go)). It never sends a SET.
+- **Your credentials stay with you.** SNMP users, passphrases and communities live in your config
+  file (mode 0600) or in environment variables. They are never sent to Nuvochart.
+- **Outbound only.** It needs no inbound port. It talks to Nuvochart over HTTPS and never follows a
+  redirect with its token.
+- **Bounded.** It follows neighbors only inside the address ranges you `allow`. Anything in `exclude`
+  is never touched, and `max_devices` caps the crawl (500 by default, 1000 at most).
+- **Check before you send.** `-dry-run` writes the exact report to a file and sends nothing.
+
+## What it reads
+
+| Data | MIB / object | Why |
+|---|---|---|
+| Device name and description | SNMPv2-MIB sysName, sysDescr | label and model of each device |
+| Interface names | IF-MIB ifName, ifDescr | label the ends of each link |
+| LLDP neighbors | LLDP-MIB lldpLocPortId, lldpRemTable, lldpRemManAddrTable | links, and the next device to read |
+| Cisco CDP neighbors | CISCO-CDP-MIB cdpCacheTable | the same for Cisco gear without LLDP |
+
+It does not read configurations, routing, ARP or MAC tables, or traffic.
+
+## Install
+
+Download a binary for your platform from [Releases](../../releases), and check it against
+`checksums.txt` (signed, see [Verify a download](#verify-a-download)). Or use the container image:
+
+```bash
+docker pull ghcr.io/nuvochart/nuvochart-collector:latest
+```
+
+Or build it yourself with Go 1.24 or later:
+
+```bash
+go build -trimpath -o nuvochart-collector .
+```
+
+## Set up
+
+1. In Nuvochart, open **Integrations → On-prem collector → Connect** and copy the one-time code.
+   The code works once, for 30 minutes.
+2. Write a config and edit it (seeds, allow ranges, credentials):
+
+   ```bash
+   nuvochart-collector init -config collector.json
+   ```
+
+   ```json
+   {
+     "server": "https://app.nuvochart.com",
+     "seeds": ["10.0.0.1"],
+     "allow": ["10.0.0.0/16"],
+     "exclude": ["10.0.99.0/24"],
+     "credentials": [
+       { "name": "v3", "version": "3", "username": "nuvochart",
+         "auth_protocol": "SHA256", "auth_passphrase": "env:NC_SNMP_AUTH",
+         "priv_protocol": "AES", "priv_passphrase": "env:NC_SNMP_PRIV" }
+     ]
+   }
+   ```
+
+   `seeds` are the first devices to read (your core switches). An empty `allow` means "read the
+   seeds only". Credential profiles are tried in order on each device. A value written as `env:NAME`
+   is read from that environment variable.
+
+3. Enrol. The collector trades the code for its own token and saves it in the config:
+
+   ```bash
+   nuvochart-collector enrol -config collector.json -code ncce_…
+   ```
+
+4. Try it without sending anything, then run it for real:
+
+   ```bash
+   export NC_SNMP_AUTH='…' NC_SNMP_PRIV='…'
+   nuvochart-collector run -config collector.json -dry-run report.json
+   nuvochart-collector run -config collector.json -every 1h
+   ```
+
+The diagram appears in Nuvochart after the first report and updates on every run. New devices are
+marked new, missing ones fade out, and your own edits to the diagram are kept.
+
+**Networks without internet access:** run `-dry-run report.json` on a machine inside, copy the file
+out, then send it from a machine that has internet access:
+`nuvochart-collector send -config collector.json report.json`.
+
+**Docker:**
+
+```bash
+docker run --rm -v "$PWD:/data" -e NC_SNMP_AUTH -e NC_SNMP_PRIV \
+  ghcr.io/nuvochart/nuvochart-collector:latest run -config /data/collector.json -every 1h
+```
+
+## SNMP settings
+
+- Use a read-only SNMPv3 user with authPriv: SHA-256 (or SHA-224/384/512) with AES.
+- MD5, DES or authNoPriv are refused unless you set `"allow_legacy": true` for old devices.
+- SNMP v2c works (`"version": "2c", "community": "env:NC_SNMP_COMMUNITY"`), but the community is sent
+  in clear text on your network. Prefer v3.
+- Allow UDP 161 from the collector's address in your device ACLs. Other options are `port`,
+  `timeout_seconds` (default 3), `retries` (default 1) and `concurrency` (default 8).
+
+## Revoking access
+
+In Nuvochart, **Disconnect** the collector, or make a **New enrol code**. Either one stops the old
+token at once. The token can only post reports for its own connection. It can't read your diagrams
+or do anything else.
+
+## Verify a download
+
+Releases include `checksums.txt` and a Sigstore bundle for it, made by this repository's release
+workflow (no long-lived signing key):
+
+```bash
+sha256sum -c checksums.txt --ignore-missing
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '(?i)https://github.com/nuvochart/nuvochart-collector/.github/workflows/release.yml@refs/tags/v.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify nuvochart-collector-linux-amd64 --repo nuvochart/nuvochart-collector
+```
+
+Container images are signed the same way (`cosign verify ghcr.io/nuvochart/nuvochart-collector:<tag> …`).
+
+## License
+
+[Apache License 2.0](LICENSE). Report security issues as described in [SECURITY.md](SECURITY.md).
