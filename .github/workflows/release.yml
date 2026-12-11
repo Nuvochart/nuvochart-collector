@@ -33,7 +33,7 @@ jobs:
       - uses: sigstore/cosign-installer@v3
       - name: Sign checksums (keyless)
         run: cosign sign-blob --yes --bundle dist/checksums.txt.sigstore.json dist/checksums.txt
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/nuvochart-collector-*
       - name: GitHub release
