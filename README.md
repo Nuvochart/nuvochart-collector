@@ -130,4 +130,12 @@ Container images are signed the same way (`cosign verify ghcr.io/nuvochart/nuvoc
 
 ## License
 
-[Apache License 2.0](LICENSE). Report security issues as described in [SECURITY.md](SECURITY.md).
+[Apache License 2.0](LICENSE).
+
+## Security
+
+Found a vulnerability? Please don't open a public issue.
+**[Report a vulnerability privately](https://github.com/Nuvochart/nuvochart-collector/security/advisories/new)**
+(GitHub private vulnerability reporting), or email **support@nuvochart.com** with "Security" in the
+subject. Published fixes are listed under [Security advisories](https://github.com/Nuvochart/nuvochart-collector/security/advisories).
+Our policy: [SECURITY.md](SECURITY.md).

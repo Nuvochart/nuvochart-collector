@@ -3,7 +3,8 @@
 ## Reporting a problem
 
 Please don't open a public issue for a security problem. Email **support@nuvochart.com** with
-"Security" in the subject, or use GitHub's private vulnerability reporting on this repository.
+"Security" in the subject, or use [Report a vulnerability](https://github.com/Nuvochart/nuvochart-collector/security/advisories/new)
+(GitHub private vulnerability reporting) on this repository.
 We aim to answer within two business days.
 
 ## How the collector is built to be safe
