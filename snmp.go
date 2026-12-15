@@ -9,8 +9,8 @@ import (
 	"github.com/gosnmp/gosnmp"
 )
 
-// The only things the collector reads. Every request is a GET or GETNEXT/GETBULK under these roots,
-// nothing is ever SET.
+// The only things the collector reads. Every request is a GET or GETNEXT/GETBULK under these roots
+// (and the routing ones in routing.go), nothing is ever SET.
 var (
 	oidSysDescr = ".1.3.6.1.2.1.1.1.0"
 	oidSysName  = ".1.3.6.1.2.1.1.5.0"
@@ -53,6 +53,8 @@ type Var struct {
 type Session interface {
 	Get(oids []string) ([]Var, error)
 	Walk(root string) ([]Var, error)
+	// WalkLimit walks root but stops after max rows (cut is then true), asking for rep rows per GETBULK.
+	WalkLimit(root string, max, rep int) (vars []Var, cut bool, err error)
 	Close()
 }
 
@@ -141,6 +143,32 @@ func (s *gosnmpSession) Walk(root string) ([]Var, error) {
 	return toVars(pdus), err
 }
 
+func (s *gosnmpSession) WalkLimit(root string, max, rep int) ([]Var, bool, error) {
+	var out []Var
+	cut := false
+	fn := func(p gosnmp.SnmpPDU) error {
+		if len(out) >= max {
+			cut = true
+			return errEnough
+		}
+		out = append(out, Var{OID: p.Name, Type: p.Type, Value: p.Value})
+		return nil
+	}
+	var err error
+	if s.g.Version == gosnmp.Version1 {
+		err = s.g.Walk(root, fn)
+	} else {
+		old := s.g.MaxRepetitions
+		s.g.MaxRepetitions = uint32(rep)
+		err = s.g.BulkWalk(root, fn)
+		s.g.MaxRepetitions = old
+	}
+	if errors.Is(err, errEnough) {
+		err = nil
+	}
+	return out, cut, err
+}
+
 func (s *gosnmpSession) Close() {
 	if s.g.Conn != nil {
 		_ = s.g.Conn.Close()
@@ -186,6 +214,11 @@ func formatVar(v Var) string {
 }
 
 func forceHex(oid string) bool {
+	for _, p := range routingHexColumns {
+		if strings.HasPrefix(oid, p) {
+			return true
+		}
+	}
 	for _, p := range hexColumns {
 		if strings.HasPrefix(oid, p) {
 			return true

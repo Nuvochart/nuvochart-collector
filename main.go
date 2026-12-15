@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 func usage() {
 	fmt.Fprintln(os.Stderr, `Usage: nuvochart-collector <command> [flags]
@@ -220,13 +220,14 @@ func sendReport(c *Config, r *Report) error {
 	var out struct {
 		Devices int `json:"devices"`
 		Links   int `json:"links"`
+		Routing int `json:"routing"`
 		Added   int `json:"added"`
 		Removed int `json:"removed"`
 	}
 	if err := post(c.Server+"/api/collector/report", c.Token, r, &out); err != nil {
 		return err
 	}
-	logf("sent: %d devices, %d links (%d new, %d gone)", out.Devices, out.Links, out.Added, out.Removed)
+	logf("sent: %d devices, %d links, %d routing sessions and static routes (%d new, %d gone)", out.Devices, out.Links, out.Routing, out.Added, out.Removed)
 	return nil
 }
 

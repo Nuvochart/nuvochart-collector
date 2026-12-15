@@ -1,13 +1,15 @@
 # Nuvochart collector
 
 A small agent you run inside your own network. It reads LLDP and CDP neighbor tables from your
-switches, routers, firewalls and access points over SNMP and sends them to
-[Nuvochart](https://nuvochart.com). Nuvochart then draws your network and keeps the diagram up to date.
+switches, routers, firewalls and access points, and routing (OSPF, BGP, EIGRP, IS-IS and routing
+tables) from your routers, over SNMP, and sends them to [Nuvochart](https://nuvochart.com). Nuvochart
+then draws your network with its routing on top, lets you check paths on the real routing tables,
+and keeps the diagram up to date.
 
 It is open source so you can see exactly what runs in your network and what leaves it.
 
 - **Read only.** It sends only SNMP GET / GETNEXT / GETBULK requests for a fixed list of MIBs
-  ([`walkRoots` in snmp.go](snmp.go)). It never sends a SET.
+  ([`walkRoots` in snmp.go](snmp.go), [`routingRoots` in routing.go](routing.go)). It never sends a SET.
 - **Your credentials stay with you.** SNMP users, passphrases and communities live in your config
   file (mode 0600) or in environment variables. They are never sent to Nuvochart.
 - **Outbound only.** It needs no inbound port. It talks to Nuvochart over HTTPS and never follows a
@@ -24,10 +26,28 @@ It is open source so you can see exactly what runs in your network and what leav
 | Interface names | IF-MIB ifName, ifDescr | label the ends of each link |
 | LLDP neighbors | LLDP-MIB lldpLocPortId, lldpRemTable, lldpRemManAddrTable | links, and the next device to read |
 | Cisco CDP neighbors | CISCO-CDP-MIB cdpCacheTable | the same for Cisco gear without LLDP |
+| Interface addresses | IP-MIB ipAddrTable | match routing peers to devices |
+| OSPF | OSPF-MIB ospfRouterId, ABR/ASBR flags, ospfIfAreaId, ospfNbrTable (router ID, state) | OSPF adjacencies and areas |
+| BGP | BGP4-MIB bgpLocalAs, bgpPeerTable (state, local address, remote AS); for 4-byte AS numbers Cisco CISCO-BGP4-MIB cbgpPeer2Table, Arista ARISTA-BGP4V2-MIB, Juniper BGP4-V2-MIB-JUNIPER | BGP sessions, iBGP or eBGP |
+| EIGRP | CISCO-EIGRP-MIB cEigrpPeerTable (address, interface) | EIGRP neighbors |
+| IS-IS | ISIS-MIB (or Cisco CISCO-IETF-ISIS-MIB) system ID, isisISAdjTable, isisISAdjIPAddrTable | IS-IS adjacencies and levels |
+| Routing table | IP-FORWARD-MIB inetCidrRouteTable (ipCidrRouteTable on older devices): protocol, type, interface | static routes, IGP next hops, and Path check |
 
-It does not read configurations, routing, ARP or MAC tables, or traffic.
+It does not read configurations, prefixes advertised to or received from BGP peers, ARP or MAC
+tables, or traffic.
 
-Interface names are sent only for ports with a neighbor on them. Besides the values above, a report
+**Routing tables are read with limits**, so a router with a full Internet table can't fill your
+network or the report: at most 50,000 rows are read per router; BGP routes are left out (except the
+default route) when there are more than 5,000 of them; at most 20,000 routes are kept per router and
+per report, shared fairly between routers, own, connected, static and IGP routes first. Nuvochart is
+told how many routes were left out and says so. BGP sessions always come from the peer tables, never
+from routes. A device without OSPF, BGP, EIGRP or IS-IS answers those requests with nothing.
+
+The crawl also follows routing neighbors (OSPF neighbor router IDs, BGP peers, EIGRP and IS-IS
+neighbor addresses), but only inside your `allow` ranges, so routers that aren't LLDP or CDP
+neighbors (WAN links, BGP over loopbacks) are read too. Your ISP's routers are not, unless you allow them.
+
+Interface names are sent only for ports with a neighbor on them, or that routing names. Besides the values above, a report
 holds the collector's version and host name, and for each device that didn't answer, its address
 and the error (for example `request timeout`).
 
@@ -113,6 +133,8 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" -e NC_SNMP_AUTH -e NC
 - MD5, DES or authNoPriv are refused unless you set `"allow_legacy": true` for old devices.
 - SNMP v2c works (`"version": "2c", "community": "env:NC_SNMP_COMMUNITY"`), but the community is sent
   in clear text on your network. Prefer v3.
+- Include the routing MIBs above in the SNMP view on routers (for example `snmp-server view` on Cisco).
+  Without its vendor BGP MIB, a 4-byte AS number reads as 23456 (AS_TRANS); Nuvochart says so.
 - Allow UDP 161 from the collector's address in your device ACLs. Other options are `port`,
   `timeout_seconds` (default 3), `retries` (default 1) and `concurrency` (default 8).
 
