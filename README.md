@@ -27,6 +27,10 @@ It is open source so you can see exactly what runs in your network and what leav
 
 It does not read configurations, routing, ARP or MAC tables, or traffic.
 
+Interface names are sent only for ports with a neighbor on them. Besides the values above, a report
+holds the collector's version and host name, and for each device that didn't answer, its address
+and the error (for example `request timeout`).
+
 ## Install
 
 Download a binary for your platform from [Releases](../../releases), and check it against
@@ -84,17 +88,22 @@ go build -trimpath -o nuvochart-collector .
    nuvochart-collector run -config collector.json -every 1h
    ```
 
-The diagram appears in Nuvochart after the first report and updates on every run. New devices are
+The diagram appears in Nuvochart after the first report and updates on every run. One diagram
+holds up to 300 devices: for a bigger network, use one collector per site or building (each with its
+own `allow` ranges). New devices are
 marked new, missing ones fade out, and your own edits to the diagram are kept.
 
 **Networks without internet access:** run `-dry-run report.json` on a machine inside, copy the file
 out, then send it from a machine that has internet access:
 `nuvochart-collector send -config collector.json report.json`.
 
-**Docker:**
+**Docker:** the image runs as a non-root user, so pass your own user id: the config is readable by
+you alone (mode 0600), and `init` and `enrol` write to it.
 
 ```bash
-docker run --rm -v "$PWD:/data" -e NC_SNMP_AUTH -e NC_SNMP_PRIV \
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" \
+  ghcr.io/nuvochart/nuvochart-collector:latest enrol -config /data/collector.json -code ncce_…
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" -e NC_SNMP_AUTH -e NC_SNMP_PRIV \
   ghcr.io/nuvochart/nuvochart-collector:latest run -config /data/collector.json -every 1h
 ```
 
