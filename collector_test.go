@@ -85,6 +85,14 @@ func (f fakeSession) Walk(root string) ([]Var, error) {
 	return out, nil
 }
 
+func (f fakeSession) WalkLimit(root string, max, _ int) ([]Var, bool, error) {
+	all, err := f.Walk(root)
+	if len(all) > max {
+		return all[:max], true, err
+	}
+	return all, false, err
+}
+
 func (f fakeSession) Close() { *f.closed = true }
 
 type fakeNet struct {
@@ -317,7 +325,7 @@ func TestTrimInterfaces(t *testing.T) {
 	for p := 1; p <= 48; p++ {
 		vars = append(vars, str(fmt.Sprintf(".1.3.6.1.2.1.2.2.1.2.%d", p+100), "unused"), str(fmt.Sprintf(".1.0.8802.1.1.2.1.3.7.1.3.%d", p+100), "unused"))
 	}
-	got := trimInterfaces(vars)
+	got := trimInterfaces(vars, nil)
 	if len(got) != len(devices["10.0.0.1"]) {
 		t.Fatalf("kept %d of %d values, want the %d with neighbors", len(got), len(vars), len(devices["10.0.0.1"]))
 	}
