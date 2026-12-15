@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -267,5 +270,60 @@ func TestConfigSavedPrivate(t *testing.T) {
 	}
 	if err := c2.checkSecrets(); err == nil {
 		t.Fatal("run must refuse when an env: secret is missing")
+	}
+}
+
+// No device answered: the report still has "walks": [], so the server explains why (it refused null).
+func TestEmptyReportHasWalksList(t *testing.T) {
+	r := crawl(context.Background(), testConfig(), (&fakeNet{good: "nope"}).dial, quiet)
+	raw, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"walks":[]`) {
+		t.Fatalf("got %s", raw)
+	}
+}
+
+// A device that stops answering part way: what was read is kept, and the report says it is partial.
+type stallSession struct{ fakeSession }
+
+func (s stallSession) Walk(root string) ([]Var, error) {
+	if strings.HasPrefix(root, ".1.0.8802.1.1.2.1.4.2") {
+		return nil, errors.New("request timeout (after 1 retries)")
+	}
+	return s.fakeSession.Walk(root)
+}
+
+func TestPartialReadIsReported(t *testing.T) {
+	dial := func(host string, _ int, _ Credential, _ time.Duration, _ int) (Session, error) {
+		return stallSession{fakeSession{vars: devices[host], closed: new(bool)}}, nil
+	}
+	r := crawl(context.Background(), testConfig(), dial, quiet)
+	if len(r.Walks) != 1 || !strings.Contains(r.Walks[0].Text, "access-sw1") {
+		t.Fatalf("what was read before the stall must be sent: %+v", r.Walks)
+	}
+	if len(r.Errors) != 1 || !strings.Contains(r.Errors[0].Message, "read only in part: LLDP-MIB") {
+		t.Fatalf("errors %+v", r.Errors)
+	}
+	if strings.Contains(r.Walks[0].Text, ".1.3.6.1.4.1.9.9.23") {
+		t.Fatal("kept asking after the device stopped answering")
+	}
+}
+
+// Ports without a neighbor are not sent: a 48-port switch sends the names of its uplinks only.
+func TestTrimInterfaces(t *testing.T) {
+	vars := append([]Var{}, devices["10.0.0.1"]...)
+	for p := 1; p <= 48; p++ {
+		vars = append(vars, str(fmt.Sprintf(".1.3.6.1.2.1.2.2.1.2.%d", p+100), "unused"), str(fmt.Sprintf(".1.0.8802.1.1.2.1.3.7.1.3.%d", p+100), "unused"))
+	}
+	got := trimInterfaces(vars)
+	if len(got) != len(devices["10.0.0.1"]) {
+		t.Fatalf("kept %d of %d values, want the %d with neighbors", len(got), len(vars), len(devices["10.0.0.1"]))
+	}
+	for _, v := range got {
+		if s, _ := v.Value.([]byte); string(s) == "unused" {
+			t.Fatal("kept a port with no neighbor")
+		}
 	}
 }

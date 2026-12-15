@@ -1,6 +1,6 @@
 # Nuvochart on-prem collector.
 #   docker build -t nuvochart-collector .
-#   docker run --rm -v "$PWD:/data" -e NC_SNMP_AUTH -e NC_SNMP_PRIV nuvochart-collector run -config /data/collector.json -every 1h
+#   docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/data" -e NC_SNMP_AUTH -e NC_SNMP_PRIV nuvochart-collector run -config /data/collector.json -every 1h
 FROM golang:1.26-alpine AS build
 ARG VERSION=dev
 WORKDIR /src
